@@ -45,6 +45,20 @@
   .unit-circle.pickable { touch-action:manipulation; }
   .unit-circle .uc-dot:hover { fill-opacity:0.35; }
   .unit-circle .uc-dot.picked { fill-opacity:0.85; }
+  /* Клікабельні підписи на інших рисунках (номери графіків, картки чисел). */
+  .pick { cursor:pointer; touch-action:manipulation; }
+  .pick .pick-bg { transition:fill .12s; }
+  .pick:hover .pick-bg { fill:#e4ecff; }
+  .pick.picked .pick-bg { fill:#cfdcff; }
+  .chips { display:flex; flex-wrap:wrap; gap:10px; justify-content:center; }
+  .chip { display:inline-flex; align-items:center; gap:8px; padding:8px 14px;
+          border:1px solid var(--line); border-radius:12px; background:#fff;
+          font-size:1.1rem; user-select:none; box-shadow:0 1px 1px rgba(20,30,50,.05); }
+  .chip:hover { background:#f2f6ff; }
+  .chip.picked { background:#e4ecff; border-color:#9db7f5; }
+  .chip .chip-n { font-size:.8rem; font-weight:700; color:var(--accent); background:#eef3ff;
+                  border-radius:50%; width:1.6em; height:1.6em; display:inline-flex;
+                  align-items:center; justify-content:center; flex:0 0 auto; }
   .math-preview { min-height:1.5em; margin-top:6px; color:var(--muted);
                   font-size:1.1rem; }
   .math-preview.show::before { content:"= "; color:var(--muted); }
@@ -198,6 +212,16 @@
         <button type="button" data-act="frac" class="k-op">a/b</button>
         <button type="button" data-ins="()" data-caret="-1" class="k-op">(&nbsp;)</button>
         <button type="button" data-ins="^()" data-caret="-1" class="k-op">x<sup>(&nbsp;)</sup></button>
+        <button type="button" data-ins="log_" class="k-fn">log<sub>a</sub></button>
+        <button type="button" data-ins="lg()" data-caret="-1" class="k-fn">lg</button>
+      </div>
+      <!-- Запис множин – лише коли в питанні є поле-проміжок. -->
+      <div class="kbd-row" id="kbd-sets" hidden>
+        <button type="button" data-ins="[" class="k-op">[</button>
+        <button type="button" data-ins="]" class="k-op">]</button>
+        <button type="button" data-ins="; " class="k-op">;</button>
+        <button type="button" data-ins="∞" class="k-op">∞</button>
+        <button type="button" data-ins=" ∪ " class="k-op">∪</button>
       </div>
     </div>
     <button id="btn-submit">Відповісти</button>
@@ -406,6 +430,9 @@ function renderQuestion(data){
   renderMath($("statement"), data.question.statement);
   // Рисунок (inline SVG від сервера): вставляємо напряму, без escape.
   $("figure").innerHTML = data.question.svg || "";
+  // Картки з формулами (HTML, не SVG) – формули в них рендеримо KaTeX-ом.
+  const chips = $("figure").querySelector(".chips");
+  if (chips && window.renderMathInElement){ try { renderMathInElement(chips, KATEX_OPTS); } catch(e){} }
 
   const box = $("parts"); box.innerHTML = "";
   state.firstInput = false; state.shownAt = Date.now();
@@ -435,6 +462,7 @@ function renderQuestion(data){
   // Клавіатура символів: показуємо кнопку виклику; стан панелі беремо зі
   // збереженого вибору студента (не скидаємо на кожному питанні).
   state.lastInput = null;
+  $("kbd-sets").hidden = !data.question.parts.some((p) => p.kind === "interval");
   $("kbd-toggle").hidden = false;
   kbdSetOpen(kbdSavedOpen());
   $("quiz-err").textContent = "";
@@ -453,7 +481,7 @@ function renderExprPreview(el, val){
   val = (val || "").trim();
   // Показуємо прев'ю лише коли ввід «нетривіальний» (корінь, степінь, дріб,
   // дужки). Для простого числа (напр. 13 чи -2,5) прев'ю зайве – ховаємо.
-  const nontrivial = /sqrt|\^|\/|[()]/i.test(val);
+  const nontrivial = /sqrt|\^|\/|[()\[\];<>∞∪]|oo|inf|log|lg/i.test(val);
   if (!val || !nontrivial){ el.classList.remove("show"); el.innerHTML = ""; return; }
   el.classList.add("show");
   // Наш синтаксис вводу -> LaTeX. Дужка після sqrt/abs НЕобов'язкова (щоб і
@@ -525,7 +553,17 @@ function renderExprPreview(el, val){
     }
     return src;
   }
+  // Логарифм з основою (log_2(8), log_(1/3)(81), log_{0,2}(25)) і десятковий
+  // lg – до заміни функцій нижче, бо «log_» там не впізнається як \log.
   let tex = val
+    .replace(/log_\s*(\([^()]*\)|\{[^{}]*\}|[0-9.,]+|[a-z]+)/gi,
+             (m, b) => "\\log_{" + b.replace(/^[({]|[)}]$/g, "") + "}")
+    .replace(/\blg\b/g, "\\lg ")
+    .replace(/\blog\b/g, "\\log ")
+    // Запис множин: нескінченність, об'єднання, знаки нерівностей.
+    .replace(/\+?(?:oo|inf|∞)/gi, (m) => (m[0] === "+" ? "+" : "") + "\\infty ")
+    .replace(/\s*(?:∪|(?<![a-z\\])[uU](?![a-z]))\s*/g, " \\cup ")
+    .replace(/<=/g, "\\le ").replace(/>=/g, "\\ge ")
     .replace(/\*\*/g, "^")
     .replace(/sqrt\s*\(([^()]*)\)?/gi, (m, g) => "\\sqrt{" + (g || "") + "}")
     .replace(/abs\s*\(([^()]*)\)?/gi, (m, g) => "\\left|" + (g || "") + "\\right|")
@@ -605,13 +643,17 @@ function kbdFraction(){
 // Так у задачах із двома коренями (tq_eq_cos) другий корінь теж вводиться
 // кліком: торкнутися другого поля – і клацнути точку. Значення ЗАМІНЮємо,
 // а не дописуємо: повторне клацання з тим самим полем виправляє його.
+// data-mode="append" (картки чисел, які треба клацати по черзі – напр.
+// впорядкувати за зростанням) дописує в поле, а не замінює; підсвічуються
+// всі вже клацнуті картки.
 function circlePick(dot){
   const inp = kbdTarget();
   if (!inp){ return; }
+  const append = dot.dataset.mode === "append";
   const svg = dot.ownerSVGElement;
-  if (svg){ svg.querySelectorAll(".uc-dot.picked").forEach((d) => d.classList.remove("picked")); }
+  if (svg && !append){ svg.querySelectorAll(".uc-dot.picked").forEach((d) => d.classList.remove("picked")); }
   dot.classList.add("picked");
-  inp.value = dot.dataset.ins;
+  inp.value = append ? inp.value + dot.dataset.ins : dot.dataset.ins;
   inp.focus();
   inp.setSelectionRange(inp.value.length, inp.value.length);
   inp.dispatchEvent(new Event("input"));
@@ -800,9 +842,10 @@ function init(){
     }
   });
 
-  // Тригонометричне коло: клац по точці вписує кут у ПЕРШЕ поле – рівно те,
-  // що обіцяє умова. Рисунок приходить із сервера, зібраний із чисел задачі,
-  // тож data-ins тут не може містити нічого стороннього.
+  // Клікабельні рисунки (точки кола, номери графіків, картки чисел): клац
+  // вписує data-ins в АКТИВНЕ поле (див. circlePick). Рисунок приходить із
+  // сервера, зібраний із чисел задачі, тож data-ins тут не може містити
+  // нічого стороннього.
   const figure = $("figure");
   // Той самий захист, що й у клавіатури: без preventDefault на дотику поле
   // втрачає фокус, системна клавіатура закривається й тягне за собою

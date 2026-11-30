@@ -41,7 +41,7 @@ def region_between(upper, lower, a: float, b: float, n: int = 48):
 
 def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
                      ellipses=None, regions=None, segments=None, curves=None,
-                     labeled_ticks=True) -> str:
+                     labeled_ticks=True, badges=None) -> str:
     """Координатна площина з осями, сіткою та об'єктами.
 
     lines:     список прямих як (k, b) – рисуємо y = k*x + b через усе полотно.
@@ -57,8 +57,13 @@ def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
     curves:    список довільних кривих як (f, x1, x2), де f – функція однієї
                змінної. Для степеневих (y = x³, y = x⁻ⁿ), яких немає серед
                примітивів. Лінія рветься в точках розриву й за межами полотна.
+               Четвертим елементом можна дати колір: (f, x1, x2, "#d23f3f").
+    badges:    КЛІКАБЕЛЬНІ номерки (x, y, текст, колір): кружечок із текстом,
+               клац по ньому вписує текст в активне поле (той самий механізм,
+               що в точок тригонометричного кола: клас uc-dot і data-ins).
     Повертає рядок <svg>…</svg>, придатний для inline-вставки.
     """
+    badges = badges or []
     lines = lines or []
     parabolas = parabolas or []
     circles = circles or []
@@ -147,7 +152,9 @@ def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
     # Потрібні для степеневих функцій, яких немає серед примітивів: y = x³,
     # y = x⁻ⁿ тощо. Лінію розриваємо там, де функція не визначена або вийшла
     # за полотно, – інакше гілки гіперболи з'єдналися б хибною вертикаллю.
-    for fn, x1, x2 in curves:
+    for curve in curves:
+        fn, x1, x2 = curve[:3]
+        color = curve[3] if len(curve) > 3 else "#2f6df6"
         run: list[str] = []
         steps = 240
         for i in range(steps + 1):
@@ -160,7 +167,7 @@ def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
                 if len(run) > 1:
                     el.append(
                         f'<polyline points="{" ".join(run)}" fill="none" '
-                        'stroke="#2f6df6" stroke-width="2.4"/>'
+                        f'stroke="{color}" stroke-width="2.4"/>'
                     )
                 run = []
                 continue
@@ -168,7 +175,7 @@ def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
         if len(run) > 1:
             el.append(
                 f'<polyline points="{" ".join(run)}" fill="none" '
-                'stroke="#2f6df6" stroke-width="2.4"/>'
+                f'stroke="{color}" stroke-width="2.4"/>'
             )
 
     # --- відрізки прямих (y = kx + b лише на [x1; x2]) ---
@@ -184,6 +191,17 @@ def coordinate_plane(lines=None, points=None, parabolas=None, circles=None,
         el.append(f'<circle cx="{_px(x)}" cy="{_py(y)}" r="4.2" fill="#d23f3f"/>')
         if len(p) > 2 and p[2]:
             el.append(f'<text x="{_px(x)+7}" y="{_py(y)-7}" font-size="12" fill="#d23f3f">{p[2]}</text>')
+
+    # --- клікабельні номерки (поверх усього, щоб влучати пальцем) ---
+    for x, y, text, color in badges:
+        cx, cy = _px(x), _py(y)
+        el.append(
+            f'<g class="uc-dot pick" data-ins="{text}">'
+            f'<circle class="pick-bg" cx="{cx}" cy="{cy}" r="11" fill="#fff" '
+            f'stroke="{color}" stroke-width="2.2"/>'
+            f'<text x="{cx}" y="{cy + 4.5}" font-size="13" font-weight="700" '
+            f'fill="{color}" text-anchor="middle">{text}</text></g>'
+        )
 
     return (
         f'<svg viewBox="0 0 {_SIZE} {_SIZE}" width="{_SIZE}" '

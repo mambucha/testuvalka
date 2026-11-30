@@ -60,8 +60,12 @@ class Part:
 
     key: str
     label: str  # підпис поля, LaTeX дозволений
-    answer: Any  # еталон: int, float або вираз sympy
-    kind: str = "number"  # "number" | "expr"
+    answer: Any  # еталон: int, float або вираз sympy; для "interval" – рядок
+    # "number" | "expr" | "interval". Останнє – відповідь-МНОЖИНА: проміжок,
+    # об'єднання проміжків чи нерівність (розв'язок нерівності, область
+    # визначення чи значень). Еталон тоді – рядок у шкільному записі
+    # (див. set_text), його ж і показуємо в розборі.
+    kind: str = "number"
     tol: float = 1e-6
     points: float = 1.0
 
@@ -292,6 +296,63 @@ def _check_powers(powered: str) -> None:
             raise BadInput(f"надто великий показник степеня (не більше {_EXP_LIMIT})")
 
 
+# Логарифм з основою. Шкільне log₂8 у рядок не вкладеш, а sympy знає лише
+# log(x) – НАТУРАЛЬНИЙ логарифм – і log(x, b) з основою ДРУГИМ аргументом,
+# тобто навпаки до того, як це читається вголос. Тому даємо запис, що
+# читається як у зошиті: log_2(8), log_(1/3)(81), log_{0,2}(25), а lg – це
+# десятковий: lg(100). До parse_expr розкриваємо його в log((8),(2)).
+_LOG_HEAD = _re.compile(r"log_|lg(?![a-z])")
+_LOG_ATOM = _re.compile(r"[0-9.]+(?:,[0-9]+)?|[a-z]+")
+_DECIMAL_COMMA = _re.compile(r"^\s*\d+,\d+\s*$")
+
+
+def _log_operand(s: str, j: int) -> tuple[str | None, int]:
+    """Основа чи аргумент логарифма з позиції j: група в дужках (круглих чи
+    фігурних), число або ім'я (x, e, pi). Повертає (текст, кінець)."""
+    n = len(s)
+    while j < n and s[j] == " ":
+        j += 1
+    if j < n and s[j] in "({":
+        close = ")" if s[j] == "(" else "}"
+        depth = 0
+        for k in range(j, n):
+            if s[k] in "({":
+                depth += 1
+            elif s[k] in ")}":
+                depth -= 1
+                if depth == 0:
+                    return (s[j + 1:k], k + 1) if s[k] == close else (None, j)
+        return None, j
+    m = _LOG_ATOM.match(s, j)
+    return (m.group(), m.end()) if m else (None, j)
+
+
+def _expand_logs(s: str) -> str:
+    """log_2(8) -> log((8),(2)), lg(100) -> log((100),(10)); вкладені теж."""
+    out: list[str] = []
+    i = 0
+    while (m := _LOG_HEAD.search(s, i)) is not None:
+        out.append(s[i:m.start()])
+        j = m.end()
+        if m.group() == "log_":
+            base, j = _log_operand(s, j)
+            if not (base or "").strip():
+                raise BadInput("логарифм з основою пишіть так: log_2(8)")
+        else:
+            base = "10"
+        arg, j = _log_operand(s, j)
+        if not (arg or "").strip():
+            raise BadInput("аргумент логарифма беріть у дужки: log_2(8), lg(100)")
+        # Десяткова кома в основі чи аргументі (log_{0,2}, lg 0,01): у полі
+        # "number" її вже замінено крапкою, у полі "expr" – ще ні.
+        base, arg = (t.replace(",", ".") if _DECIMAL_COMMA.match(t) else t
+                     for t in (base, arg))
+        out.append(f"log(({_expand_logs(arg)}),({_expand_logs(base)}))")
+        i = j
+    out.append(s[i:])
+    return "".join(out)
+
+
 def _split_numbers(s: str) -> list[str]:
     out, cur = [], ""
     for ch in s:
@@ -312,6 +373,8 @@ def parse_answer(raw: str, kind: str = "number"):
     ВАЖЛИВО: викликати з жорстким таймаутом у воркері (sympy вішається на
     зловмисно підібраному вводі, напр. 9**9**9). Див. safe_check нижче.
     """
+    if kind == "interval":
+        return parse_set(raw)
     s = (raw or "").strip()
     if not s:
         raise BadInput("порожня відповідь")
@@ -348,7 +411,7 @@ def parse_answer(raw: str, kind: str = "number"):
         raise BadInput("надто велике число")
     if kind == "number":
         s = s.replace(",", ".")  # десяткова кома
-    s = s.replace("^", "**")
+    s = _expand_logs(s.replace("^", "**"))
     try:
         expr = parse_expr(
             s, local_dict=ALLOWED, global_dict=SAFE_GLOBALS, transformations=TRANSFORMS
@@ -358,6 +421,179 @@ def parse_answer(raw: str, kind: str = "number"):
     if expr.free_symbols - {_X, _Y, _T}:
         raise BadInput("невідома змінна у відповіді")
     return expr
+
+
+# --------------------------------------------------------------------------
+# Відповідь-множина (Part.kind == "interval")
+# --------------------------------------------------------------------------
+#
+# Розв'язок нерівності в зошиті записують проміжком: (-∞; 2], [1; 3),
+# (-∞; -1) ∪ (1; +∞). Приймаємо саме цей запис, а також нерівністю
+# (x < 2, -1 <= x < 3), бо так теж пишуть і це не помилка. Нескінченність –
+# oo, inf або ∞; об'єднання – U, ∪ або «або»; порожня множина – ∅ чи «немає».
+# Біля нескінченності дужку не прискіпуємо: [-oo; 2] читаємо як (-∞; 2].
+
+_SET_EMPTY = _re.compile(r"^(∅|ø|\{\s*\}|нема|розв.*нема|порожн|пуст)", _re.IGNORECASE)
+_SET_UNION = _re.compile(r"\s*(?:∪|(?<![a-z])[uU](?![a-z])|або|or)\s*")
+_SET_REL = r"(<=|>=|<|>)"
+_SET_MAX_PIECES = 6
+
+
+def _set_norm(s: str) -> str:
+    for a, b in (("−", "-"), ("–", "-"), ("—", "-"),
+                 ("≤", "<="), ("⩽", "<="), ("≥", ">="), ("⩾", ">="),
+                 ("∞", "oo"), ("ℝ", "R"), ("inf", "oo"), ("+oo", "oo")):
+        s = s.replace(a, b)
+    return s.strip()
+
+
+def _set_end(text: str):
+    """Кінець проміжку: ±oo або дійсне число (дріб, корінь, логарифм)."""
+    t = text.strip()
+    if t == "oo":
+        return sp.oo
+    if t == "-oo":
+        return -sp.oo
+    value = parse_answer(t, "number")
+    if value.free_symbols:
+        raise BadInput("кінець проміжку має бути числом")
+    # 0,5 і 1/2 – той самий кінець: десяткові дроби робимо точними.
+    value = value.xreplace({f: sp.Rational(str(f)) for f in value.atoms(sp.Float)})
+    try:
+        if not value.is_real or abs(float(value)) == float("inf"):
+            raise BadInput("кінець проміжку має бути дійсним числом")
+    except (TypeError, ValueError) as exc:
+        raise BadInput("кінець проміжку має бути дійсним числом") from exc
+    return value
+
+
+def _set_ray(op: str, end, flip: bool = False):
+    """x op end (або end op x при flip) -> промінь."""
+    if flip:
+        op = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}[op]
+    if op in ("<", "<="):
+        return sp.Interval(-sp.oo, end, True, op == "<")
+    return sp.Interval(end, sp.oo, op == ">", True)
+
+
+def _set_piece(p: str):
+    if p in ("R", "r"):
+        return sp.Interval(-sp.oo, sp.oo)
+    m = _re.fullmatch(r"\{(.*)\}", p)
+    if m:
+        return sp.FiniteSet(*(_set_end(t) for t in _re.split(r";", m.group(1))))
+    m = _re.fullmatch(r"([\[(])(.*)([\])])", p)
+    if m:
+        body = m.group(2)
+        if body.count(";") == 1:
+            lo_t, hi_t = body.split(";")
+        elif ";" not in body and body.count(",") == 1:
+            lo_t, hi_t = body.split(",")
+        else:
+            raise BadInput("кінці проміжку розділяйте крапкою з комою: (-1; 2]")
+        lo, hi = _set_end(lo_t), _set_end(hi_t)
+        if lo == sp.oo or hi == -sp.oo:
+            raise BadInput("ліворуч пишуть -oo, праворуч +oo")
+        if not bool(sp.N(lo) <= sp.N(hi)):
+            raise BadInput("лівий кінець проміжку має бути меншим за правий")
+        return sp.Interval(lo, hi, m.group(1) == "(" or lo == -sp.oo,
+                           m.group(3) == ")" or hi == sp.oo)
+    q = p.replace(" ", "")
+    m = _re.fullmatch(r"(.+?)" + _SET_REL + "x" + _SET_REL + "(.+)", q)
+    if m:
+        lo_t, op1, op2, hi_t = m.groups()
+        if op1[0] == ">" and op2[0] == ">":            # 3 > x > -1
+            lo_t, hi_t = hi_t, lo_t
+            op1, op2 = op2.replace(">", "<"), op1.replace(">", "<")
+        if op1[0] != "<" or op2[0] != "<":
+            raise BadInput("подвійну нерівність пишіть так: -1 < x <= 3")
+        lo, hi = _set_end(lo_t), _set_end(hi_t)
+        return sp.Interval(lo, hi, op1 == "<", op2 == "<")
+    m = _re.fullmatch("x" + _SET_REL + "(.+)", q)
+    if m:
+        return _set_ray(m.group(1), _set_end(m.group(2)))
+    m = _re.fullmatch(r"(.+?)" + _SET_REL + "x", q)
+    if m:
+        return _set_ray(m.group(2), _set_end(m.group(1)), flip=True)
+    raise BadInput("запишіть відповідь проміжком, напр. (-oo; 2] або [1; 3)")
+
+
+def parse_set(raw: str):
+    """Множина зі шкільного запису -> sympy Set. Кидає BadInput на сміття."""
+    s = _set_norm(raw or "")
+    if not s:
+        raise BadInput("порожня відповідь")
+    if len(s) > 200:
+        raise BadInput("надто довгий вираз")
+    if _SET_EMPTY.match(s):
+        return sp.S.EmptySet
+    pieces = [p.strip() for p in _SET_UNION.split(s) if p.strip()]
+    if not pieces:
+        raise BadInput("запишіть відповідь проміжком, напр. (-oo; 2] або [1; 3)")
+    if len(pieces) > _SET_MAX_PIECES:
+        raise BadInput("надто складна множина")
+    return sp.Union(*(_set_piece(p) for p in pieces))
+
+
+def _set_parts(s) -> list[tuple]:
+    """Множина -> упорядковані (лівий, правий, лівий відкритий, правий відкритий)."""
+    if s == sp.S.EmptySet:
+        return []
+    if isinstance(s, sp.Interval):
+        return [(s.start, s.end, bool(s.left_open), bool(s.right_open))]
+    if isinstance(s, sp.FiniteSet):
+        return sorted(((v, v, False, False) for v in s.args), key=lambda t: float(t[0]))
+    if isinstance(s, sp.Union):
+        out = [part for a in s.args for part in _set_parts(a)]
+        return sorted(out, key=lambda t: (float(t[0]), t[2]))
+    raise BadInput("не вдалося розібрати множину")
+
+
+def as_set(value):
+    """Еталон-рядок або вже розібрана множина -> sympy Set."""
+    return parse_set(value) if isinstance(value, str) else value
+
+
+def same_set(got, expected) -> bool:
+    try:
+        a, b = _set_parts(as_set(got)), _set_parts(as_set(expected))
+    except (BadInput, TypeError, ValueError):
+        return False
+    if len(a) != len(b):
+        return False
+    for (l1, h1, lo1, ro1), (l2, h2, lo2, ro2) in zip(a, b):
+        if lo1 != lo2 or ro1 != ro2:
+            return False
+        for u, v in ((l1, l2), (h1, h2)):
+            if u.is_infinite or v.is_infinite:
+                if u != v:
+                    return False
+            elif not equal(u, v):
+                return False
+    return True
+
+
+def _end_text(v) -> str:
+    if v == sp.oo:
+        return "+∞"
+    if v == -sp.oo:
+        return "-∞"
+    return str(v)
+
+
+def set_text(s) -> str:
+    """Множина -> шкільний запис: (-∞; 2] ∪ (3; +∞). Його ж приймає parse_set."""
+    parts = _set_parts(s)
+    if not parts:
+        return "∅"
+    out = []
+    for lo, hi, lo_open, hi_open in parts:
+        if lo == hi and not lo_open:
+            out.append("{" + _end_text(lo) + "}")
+        else:
+            out.append(("(" if lo_open else "[") + _end_text(lo) + "; "
+                       + _end_text(hi) + (")" if hi_open else "]"))
+    return " ∪ ".join(out)
 
 
 def equal(got, expected, tol: float = 1e-6) -> bool:
@@ -405,6 +641,8 @@ def as_negative(expr):
 
 
 def _same(part: Part, got, expected) -> bool:
+    if part.kind == "interval":
+        return same_set(got, expected)
     if part.positive:
         got, expected = as_positive(got), as_positive(expected)
     elif part.negative:
