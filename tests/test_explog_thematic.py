@@ -140,52 +140,51 @@ def test_graphs_match_the_picture():
                     if abs(at[1] - float(f.subs(X, 1))) < 0.06
                     and abs(at[-1] - float(f.subs(X, -1))) < 0.06]
             assert hits == [int(a[key])], (i, formula, hits, a[key])
-        # 3) екстремум на відрізку – з монотонності, тобто на кінцях
-        maths = _line(q, 3)
-        f3 = tex(maths[0].split("=", 1)[1])
-        m, n = map(int, re.findall(r"-?\d+", maths[1]))
-        ends = [f3.subs(X, m), f3.subs(X, n)]
-        want_max = "найбільше" in q.statement
-        assert sp.simplify(a["extremum"] - (max(ends) if want_max else min(ends))) == 0
+        # 3) за властивостями: монотонність і знак значень – з рисунка
+        line3 = next(l for l in q.statement.split("\n") if l.startswith("3)"))
+        rising = "зростає" in line3
+        positive = "додатних" in line3
+        hits = [num for num, at in curves.items()
+                if (at[1] > at[-1]) == rising and (at[1] > 0) == positive]
+        assert hits == [int(a["g3"])], (i, line3, hits)
 
 
-def test_graph_formulas_are_disguised():
-    """Основа графіка в умові не видна напряму: треба перетворити степінь."""
+def test_graphs_need_only_monotonicity_and_sign():
+    """Чотири криві мають ту саму основу: розрізняють їх лише зростання чи
+    спадання й знак значень, а не крутизна. Голе a^x у формулах не дається."""
     for i in range(40):
         q = _build("ex_graphs", i)
-        for n in (1, 2, 3):
+        curves = _curves_from_svg(q.svg)
+        kinds = {((at[1] > at[-1]), at[1] > 0) for at in curves.values()}
+        assert len(kinds) == 4
+        mags = {round(max(abs(at[1]), abs(at[-1])), 1) for at in curves.values()}
+        assert len(mags) == 1, mags
+        for n in (1, 2):
             formula = _line(q, n)[0].split("=", 1)[1].strip()
-            assert formula not in ("2^{x}", "3^{x}", "4^{x}"), formula
+            assert formula not in ("2^{x}", "3^{x}"), formula
 
 
 def test_properties_math():
+    """Усе питання – про одну функцію: її значення на картках і відрізку."""
     for i in range(60):
         q = _build("ex_properties", i)
         a = _a(q)
+        f = tex(_first_math(q)[0].split("=", 1)[1])
         # 1) картки за зростанням
         chips = re.findall(r'data-ins="(\d)"[^>]*><span class="chip-n">\d</span>'
                            r'<span>\$([^$]+)\$</span>', q.svg)
         assert len(chips) == 3
         order = sorted(chips, key=lambda c: float(tex(c[1])))
         assert int(a["order"]) == int("".join(n for n, _ in order)), (i, chips)
-        # 2) область значень: усі значення функції в множині, кінці – чесні
-        f = tex(_line(q, 2)[0].split("=", 1)[1])
-        s = engine.as_set(a["range"])
-        values = [f.subs(X, sp.Rational(k, 4)) for k in range(-40, 41)]
-        assert all(bool(s.contains(v)) for v in values), (i, a["range"])
-        for lo, hi, lo_open, hi_open in engine._set_parts(s):
-            for e, is_open in ((lo, lo_open), (hi, hi_open)):
-                if not e.is_finite:
-                    continue
-                attained = any(sp.simplify(v - e) == 0 for v in values)
-                assert attained != is_open, (i, a["range"], e)
-                assert min(abs(float(v - e)) for v in values) < 0.02, (i, e)
-        # 3) відрізок: значення на кінцях – надруковані найбільше й найменше
-        maths = _line(q, 3)
-        f3 = tex(maths[1].split("=", 1)[1])
-        top, bottom = tex(maths[2]), tex(maths[3])
-        vals = {f3.subs(X, a["m"]), f3.subs(X, a["n"])}
-        assert a["m"] < a["n"] and vals == {top, bottom}, (i, maths)
+        # картки – справді значення цієї функції: основа та сама
+        for _, chip in chips:
+            if chip != "1":
+                assert chip.startswith(_first_math(q)[0].split("=", 1)[1].strip()[:-4]), chip
+        # 2–3) найбільше й найменше на відрізку: перебір по сітці відрізка
+        m, n = map(int, re.findall(r"-?\d+", _line(q, 2)[0]))
+        grid = [f.subs(X, sp.Rational(m) + sp.Rational(k, 8) * (n - m)) for k in range(9)]
+        assert _same_value(a["max"], max(grid, key=float)), (i, m, n)
+        assert _same_value(a["min"], min(grid, key=float)), (i, m, n)
 
 
 # =======================================================================
@@ -206,12 +205,48 @@ def _same_roots(got, want) -> bool:
 
 
 def test_ee_simple_math():
-    for i in range(60):
+    """Одне рівняння: показники після зведення до основи p і корінь."""
+    for i in range(80):
         q = _build("ee_simple", i)
         a = _a(q)
-        assert _same_roots(_exp_roots(relation(_line(q, 1)[0])), [a["x1"]]), (i, q.statement)
-        assert _same_roots(_exp_roots(relation(_line(q, 2)[0])), [a["lo"], a["hi"]]), i
-        assert _same_roots(_exp_roots(relation(_line(q, 3)[0])), [a["x3"]]), i
+        maths = _first_math(q)
+        lhs, op, rhs = relation(maths[0])
+        p = int(maths[1])
+        for side, key in ((lhs, "left"), (rhs, "right")):
+            gap = sp.expand_log(sp.log(side), force=True) - a[key] * sp.log(p)
+            assert sp.simplify(gap) == 0, (i, maths[0], key, a[key])
+        assert _same_roots(_exp_roots((lhs, op, rhs)), [a["x"]]), (i, maths[0])
+
+
+def test_ee_simple_both_sides_need_converting():
+    """Жодна частина не записана одразу з основою p: інакше її показник –
+    переписування умови."""
+    for i in range(60):
+        q = _build("ee_simple", i)
+        maths = _first_math(q)
+        left = maths[0].split("=")[0].strip()
+        assert not left.startswith(f"{maths[1]}^"), maths[0]
+
+
+def test_carry_ee_simple_root_follows_own_exponents():
+    for i in range(30):
+        q = _build("ee_simple", i)
+        a = _a(q)
+        wrong_right = a["right"] + 1
+        diff = sp.expand(a["left"] - wrong_right)
+        if sp.degree(diff, X) != 1:
+            continue
+        own_root = sp.solve(diff, X)[0]
+        if own_root == a["x"]:
+            continue
+        r = engine.grade(q, {"left": str(a["left"]), "right": str(wrong_right),
+                             "x": str(own_root)})
+        d = {x["part"]: x for x in r["parts"]}
+        assert d["right"]["score"] == 0 and d["x"]["score"] == 1 and d["x"]["carried"], d
+        # обидва показники вигадані – перенесення не рятує
+        r = engine.grade(q, {"left": "x", "right": "0", "x": "0"})
+        d = {x["part"]: x for x in r["parts"]}
+        assert d["x"]["score"] == (1 if a["x"] == 0 else 0), d
 
 
 def test_ee_factor_math():
@@ -641,14 +676,23 @@ def test_statements_katex_hygiene():
 
 def test_timings_calibrated():
     totals = [sum(_build(key, i).seconds for key in BANK) for i in range(40)]
-    assert 2650 <= min(totals) and max(totals) <= 2760, (min(totals), max(totals))
+    assert 2550 <= min(totals) and max(totals) <= 2650, (min(totals), max(totals))
     assert max(totals) - min(totals) <= 60
 
 
 def test_many_variants_per_position():
+    """Варіант – це умова разом із відповідями. У графіків відповіді – лише
+    перестановка номерів (їх 24), тож для них рахуємо й саму умову."""
     for key in BANK:
-        tuples = [tuple(str(p.answer) for p in _build(key, i).parts) for i in range(60)]
-        assert len(set(tuples)) >= 30, (key, len(set(tuples)))
+        variants = set()
+        answers = set()
+        for i in range(60):
+            q = _build(key, i)
+            ans = tuple(str(p.answer) for p in q.parts)
+            variants.add((q.statement, ans))
+            answers.add(ans)
+        assert len(variants) >= 40, (key, len(variants))
+        assert len(answers) >= (18 if key == "ex_graphs" else 30), (key, len(answers))
 
 
 def test_single_number_guess_is_weak():

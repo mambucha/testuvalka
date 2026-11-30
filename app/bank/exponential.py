@@ -1,9 +1,10 @@
 """Показникова функція, рівняння й нерівності – §1 «Математики 11» Мерзляка.
 
 Обсяг – пункти 1–3 підручника:
-  * п.1 «Показникова функція та її властивості»: графіки y = a^x при a > 1
-    і 0 < a < 1, монотонність (порівняння степенів, вправи 1.6–1.9), область
-    значень (1.18), найбільше й найменше значення на відрізку (1.14–1.17);
+  * п.1 «Показникова функція та її властивості»: графіки (зростання й
+    спадання, знак значень – «Перевірте себе», №2), монотонність однієї
+    функції: порівняння її значень (1.6–1.7), найбільше й найменше значення
+    на відрізку (1.14–1.15);
   * п.2 «Показникові рівняння»: зведення до спільної основи (2.1–2.2),
     винесення спільного множника (2.3–2.4, 2.9–2.10), заміна t = a^x
     (2.5–2.6, 2.11–2.12), однорідні (2.19–2.20);
@@ -16,6 +17,11 @@
 "interval", розбір у engine.parse_set). Головна пастка теми – основа,
 менша за одиницю, перевертає знак нерівності; вона тут у кожному завданні
 на нерівності, і здогадатися про неї з вигляду відповіді не можна.
+
+ЗВ'ЯЗНІСТЬ. Кожне питання – про ОДИН об'єкт: одне рівняння чи одну функцію,
+поля – кроки розв'язання або властивості цього об'єкта (за побажанням
+викладача: набір не пов'язаних між собою прикладів в одному питанні
+перевантажує його).
 
 ПЕРЕНЕСЕННЯ ПОМИЛКИ (carry): у задачах «по кроках» наступний крок звіряється
 з власною попередньою відповіддю студента, якщо та хибна. Перераховане
@@ -193,133 +199,93 @@ _OP_TEX = {"<": "<", "<=": r"\leqslant", ">": ">", ">=": r"\geqslant"}
 # п.1. Показникова функція
 # ==========================================================================
 
-# Чотири графіки на одному рисунку. Набори підібрано так, щоб усі криві
-# читалися на сітці: при x = 1 (або x = -1) вони проходять через 2, 3 чи 4.
-_GRAPH_SETS = [
-    (I(2), I(3), R(1, 2), R(1, 3)),
-    (I(2), I(4), R(1, 2), R(1, 4)),
-]
-
-# Формули, що задають ту саму функцію b^x, але не показують b напряму:
-# щоб упізнати графік, треба перетворити степінь (a^{kx} = (a^k)^x).
-_DISGUISE = {
-    (2, 1): [r"\left(\frac{1}{2}\right)^{-x}", r"0{,}5^{-x}", r"4^{\frac{x}{2}}",
-             r"8^{\frac{x}{3}}", r"\left(\sqrt{2}\right)^{2x}"],
-    (3, 1): [r"\left(\frac{1}{3}\right)^{-x}", r"9^{\frac{x}{2}}",
-             r"27^{\frac{x}{3}}", r"\left(\sqrt{3}\right)^{2x}"],
-    (4, 1): [r"2^{2x}", r"\left(\frac{1}{2}\right)^{-2x}", r"0{,}25^{-x}",
-             r"16^{\frac{x}{2}}"],
-    (1, 2): [r"2^{-x}", r"4^{-\frac{x}{2}}", r"\left(\frac{1}{4}\right)^{\frac{x}{2}}",
-             r"8^{-\frac{x}{3}}", r"\left(\sqrt{2}\right)^{-2x}"],
-    (1, 3): [r"3^{-x}", r"9^{-\frac{x}{2}}", r"\left(\frac{1}{9}\right)^{\frac{x}{2}}",
-             r"27^{-\frac{x}{3}}"],
-    (1, 4): [r"4^{-x}", r"2^{-2x}", r"0{,}5^{2x}",
-             r"\left(\frac{1}{16}\right)^{\frac{x}{2}}"],
+# Чотири графіки, що різняться ЛИШЕ монотонністю і знаком значень:
+# y = a^x (зростає, додатна), y = a^{-x} (спадає, додатна), y = -a^x
+# (спадає, від'ємна), y = -a^{-x} (зростає, від'ємна) – як у завданні 2
+# «Перевірте себе». Основу з рисунка читати не треба: розрізняє лише те,
+# чи основа більша за одиницю, і знак перед степенем.
+_KINDS = {
+    "inc_pos": (1, 1), "dec_pos": (1, -1), "dec_neg": (-1, 1), "inc_neg": (-1, -1),
 }
-
+_KIND_WORDS = {
+    "inc_pos": ("зростає", "додатних"), "dec_pos": ("спадає", "додатних"),
+    "dec_neg": ("спадає", "від'ємних"), "inc_neg": ("зростає", "від'ємних"),
+}
 _COLORS = {1: "#2f6df6", 2: "#d23f3f", 3: "#1f9d55", 4: "#8e44ad"}
 
 
-def _key(b) -> tuple[int, int]:
-    b = sp.nsimplify(b)
-    return int(b.p), int(b.q)
+def _kind_forms(kind: str, a: int) -> list[str]:
+    """Записи функції sign·a^{dir·x}: через основу a чи 1/a (і 0,5 для a = 2).
 
-
-def _badge_spot(b, steeper: bool) -> tuple[float, float]:
-    """Місце номерка: на рівні y біля своєї кривої, з ЗОВНІШНЬОГО боку пари.
-
-    Дві зростаючі криві розходяться догори; номерок крутішої ставимо ліворуч
-    від неї, положистішої – праворуч, тож між кривими номерків немає і
-    плутати їх нема з чим. Спадні – дзеркально.
+    Голе a^x не даємо – його впізнати можна, нічого не знаючи.
     """
-    f = float(b)
-    y = 5.0 if steeper else 3.6
-    x = math.log(y) / math.log(f)
-    shift = 0.55 if (f > 1) != steeper else -0.55
-    return round(x + shift, 3), y
+    sign, direction = _KINDS[kind]
+    s = "-" if sign < 0 else ""
+    inv = rf"\left(\frac{{1}}{{{a}}}\right)"
+    forms = [rf"{s}{inv}^{{{'-x' if direction > 0 else 'x'}}}"]
+    if direction < 0 or sign < 0:
+        forms.append(rf"{s}{a}^{{{'x' if direction > 0 else '-x'}}}")
+    if a == 2:
+        forms.append(rf"{s}0{{,}}5^{{{'-x' if direction > 0 else 'x'}}}")
+    return forms
 
 
 @template("ex_graphs")
 def _graphs(rng: random.Random) -> Question:
-    """ІНТЕРАКТИВ: чотири графіки y = b^x, номерки клікабельні (п.1).
+    """ІНТЕРАКТИВ: чотири графіки, номерки клікабельні (п.1; «Перевірте себе», №2).
 
-    1–2) упізнати графік за формулою, записаною «перевдягненою» основою
-         (2^{-x}, 9^{x/2}, 0,5^{-x}): треба звести до вигляду b^x і згадати,
-         що при b > 1 функція зростає, а при 0 < b < 1 – спадає;
-    3) найбільше чи найменше значення ще однієї з цих функцій на відрізку –
-       з монотонності, як у задачі 2 п.1 і вправах 1.14–1.15.
+    1–2) номер графіка за формулою: формула записана через основу a або 1/a,
+         тож треба згадати, що (1/a)^{-x} = a^x зростає, а знак «мінус»
+         перед степенем перекидає графік під вісь абсцис;
+    3) номер графіка за властивостями: зростає чи спадає, додатні чи
+       від'ємні значення.
     """
-    bases = list(rng.choice(_GRAPH_SETS))
+    a = rng.choice([2, 3])
+    kinds = list(_KINDS)
     numbers = [1, 2, 3, 4]
     rng.shuffle(numbers)
-    label = dict(zip([_key(b) for b in bases], numbers))
-    asked = rng.sample(bases, 3)
-    b1, b2, b3 = asked
-    f1, f2, f3 = (rng.choice(_DISGUISE[_key(b)]) for b in asked)
-
-    # 3) відрізок [m; n], найбільше чи найменше значення
-    while True:
-        m = rng.randint(-3, 2)
-        n = rng.randint(m + 1, min(3, m + 4))
-        want_max = rng.random() < 0.5
-        lo_val, hi_val = sorted([b3**m, b3**n])
-        value = hi_val if want_max else lo_val
-        if value == 1 or value in (m, n):
-            continue
-        if not (R(1, 27) <= value <= 27):
-            continue
-        break
+    label = dict(zip(kinds, numbers))
+    k1, k2, k3 = rng.sample(kinds, 3)
+    f1, f2 = rng.choice(_kind_forms(k1, a)), rng.choice(_kind_forms(k2, a))
+    trend, values = _KIND_WORDS[k3]
 
     curves, badges = [], []
-    inc = sorted([b for b in bases if b > 1])
-    dec = sorted([b for b in bases if b < 1], reverse=True)
-    for group in (inc, dec):
-        flat, steep = group
-        for b, steeper in ((flat, False), (steep, True)):
-            num = label[_key(b)]
-            fb = float(b)
-            curves.append((lambda x, fb=fb: fb**x, -6, 6, _COLORS[num]))
-            x, y = _badge_spot(b, steeper)
-            badges.append((x, y, str(num), _COLORS[num]))
+    reach = math.log(4) / math.log(a)            # де |y| = 4
+    for kind in kinds:
+        sign, direction = _KINDS[kind]
+        num = label[kind]
+        curves.append((lambda x, s=sign, d=direction: s * a ** (d * x), -6, 6, _COLORS[num]))
+        # номерок – з зовнішнього боку кривої, у своїй чверті
+        badges.append((round(direction * (reach + 0.65), 3), 4.0 * sign, str(num), _COLORS[num]))
 
-    word = "найбільше" if want_max else "найменше"
     return Question(
         key="ex_graphs",
         statement=(
-            "На рисунку – графіки чотирьох показникових функцій. Номерки біля "
-            "графіків можна клацати: номер впишеться в поле, де стоїть курсор."
+            "На рисунку – графіки чотирьох функцій. Номерки біля графіків "
+            "можна клацати: номер впишеться в поле, де стоїть курсор."
             + "\n" + rf"1) Укажіть номер графіка функції $y = {f1}$."
             + "\n" + rf"2) Укажіть номер графіка функції $y = {f2}$."
-            + "\n" + rf"3) Знайдіть {word} значення функції $y = {f3}$ "
-            rf"на відрізку $[{m};\ {n}]$."
-            + "\n" + _HINT_NUM
+            + "\n" + f"3) Укажіть номер графіка функції, яка {trend} і набуває "
+            f"лише {values} значень."
         ),
         parts=[
-            Part("g1", "1) номер графіка:", I(label[_key(b1)]), points=1),
-            Part("g2", "2) номер графіка:", I(label[_key(b2)]), points=1),
-            Part("extremum", f"3) {word} значення:", value, points=1),
+            Part("g1", "1) номер графіка:", I(label[k1]), points=1),
+            Part("g2", "2) номер графіка:", I(label[k2]), points=1),
+            Part("g3", "3) номер графіка:", I(label[k3]), points=1),
         ],
-        seconds=200,
+        seconds=160,
         svg=coordinate_plane(curves=curves, badges=badges),
-        params={"bases": [str(b) for b in bases], "labels": numbers,
-                "asked": [str(b) for b in asked], "m": m, "n": n,
-                "want_max": want_max, "formulas": [f1, f2, f3]},
+        params={"a": a, "labels": label, "asked": [k1, k2, k3], "formulas": [f1, f2]},
     )
 
 
-# Порівняння степенів (1.6–1.9): основа більша чи менша за одиницю – і в
-# дробовому вигляді, і десятковому, і через pi чи корінь.
-_ORDER_BASES = [
-    (R(7, 9), r"\left(\frac{7}{9}\right)"),
-    (R(3, 10), r"0{,}3"),
-    (R(4, 5), r"0{,}8"),
+# Основи функції f(x) = b^x: більші й менші за одиницю, цілі, дробові й
+# десяткові – значення на відрізку виходять «гарними».
+_MONO_BASES = [
+    (I(2), "2"), (I(3), "3"), (I(5), "5"), (R(3, 2), r"\left(\frac{3}{2}\right)"),
+    (R(1, 2), r"\left(\frac{1}{2}\right)"), (R(1, 2), r"0{,}5"),
+    (R(1, 3), r"\left(\frac{1}{3}\right)"), (R(1, 5), r"0{,}2"),
     (R(2, 3), r"\left(\frac{2}{3}\right)"),
-    (sp.pi / 4, r"\left(\frac{\pi}{4}\right)"),
-    (R(4, 3), r"\left(\frac{4}{3}\right)"),
-    (R(6, 5), r"1{,}2"),
-    (sp.sqrt(2), r"\left(\sqrt{2}\right)"),
-    (R(11, 7), r"\left(1\frac{4}{7}\right)"),
-    (sp.pi, r"\pi"),
 ]
 _ORDER_EXPS = [
     (R(-27, 10), "-2{,}7"), (R(-3, 2), "-1{,}5"), (-sp.sqrt(5), r"-\sqrt{5}"),
@@ -338,95 +304,55 @@ def _chips(items) -> str:
     return f'<div class="chips">{cells}</div>'
 
 
-def _range_of(power_lo, power_hi, lo_open, hi_open, c, minus):
-    """Область значень c ± P, де P пробігає проміжок (power_lo; power_hi)."""
-    if minus:
-        return _interval(c - power_hi, c - power_lo, hi_open, lo_open)
-    return _interval(power_lo + c, power_hi + c, lo_open, hi_open)
-
-
 @template("ex_properties")
 def _properties(rng: random.Random) -> Question:
-    """Властивості показникової функції (п.1).
+    """Монотонність однієї функції f(x) = b^x (п.1; 1.6–1.7, 1.14–1.15, задача 2).
 
-    1) ІНТЕРАКТИВ: три степені однієї основи – клацнути картки в порядку
+    Усе питання – про ту саму функцію:
+    1) ІНТЕРАКТИВ: три її значення на картках – клацнути в порядку
        зростання. При основі, меншій за одиницю, порядок показників
-       перевертається – саме це й перевіряється (1.6–1.7);
-    2) область значень y = ±b^x + c чи y = ±b^{|x|} + c (1.18) – проміжком;
-       з модулем при 0 < b < 1 виходить (c; c + 1], а не [c + 1; +∞);
-    3–4) на якому відрізку функція досягає даних найбільшого й найменшого
-       значень (1.16–1.17) – обернена до задачі 2 п.1.
+       перевертається;
+    2–3) найбільше й найменше значення на відрізку – теж із монотонності:
+       на кінцях, і котрий кінець котрий, залежить від основи.
     """
-    # 1) порядок зростання
-    base, base_tex = rng.choice(_ORDER_BASES)
+    b, b_tex = rng.choice(_MONO_BASES)
     while True:
         exps = rng.sample(_ORDER_EXPS, 3)
         vals = sorted(float(e) for e, _ in exps)
-        if min(b - a for a, b in zip(vals, vals[1:])) >= 0.25:
+        if min(y - x for x, y in zip(vals, vals[1:])) >= 0.25:
             break
-    chips = []
-    for n, (e, tex) in enumerate(exps, 1):
-        chips.append((n, "1" if tex is None else f"{base_tex}^{{{tex}}}"))
-    ranked = sorted(range(3), key=lambda i: float(base ** exps[i][0]))
+    chips = [(n, "1" if tex is None else f"{b_tex}^{{{tex}}}")
+             for n, (_, tex) in enumerate(exps, 1)]
+    ranked = sorted(range(3), key=lambda i: float(b ** exps[i][0]))
     code = I(int("".join(str(i + 1) for i in ranked)))
 
-    # 2) область значень
-    b2, b2_tex = rng.choice([(I(2), "2"), (I(3), "3"), (I(5), "5"),
-                             (R(1, 2), r"\left(\frac{1}{2}\right)"),
-                             (R(1, 5), r"0{,}2"), (R(1, 3), r"\left(\frac{1}{3}\right)")])
-    shape = rng.choice(["plus", "minus", "abs_plus", "abs_minus"])
-    c = rng.choice([-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6])
-    use_abs = shape.startswith("abs")
-    minus = shape.endswith("minus")
-    power = rf"{b2_tex}^{{|x|}}" if use_abs else rf"{b2_tex}^{{x}}"
-    if use_abs and b2 > 1:
-        rng_set = _range_of(I(1), sp.oo, False, True, c, minus)
-    elif use_abs:
-        rng_set = _range_of(I(0), I(1), True, False, c, minus)
-    else:
-        rng_set = _range_of(I(0), sp.oo, True, True, c, minus)
-    if minus:
-        f_tex = f"{c} - {power}"
-    else:
-        f_tex = f"{power} {'+' if c > 0 else '-'} {abs(c)}"
-
-    # 3–4) відрізок за найбільшим і найменшим значеннями
     while True:
-        b3, b3_tex = rng.choice([(I(2), "2"), (I(3), "3"), (I(5), "5"),
-                                 (R(1, 2), r"\left(\frac{1}{2}\right)"),
-                                 (R(1, 3), r"\left(\frac{1}{3}\right)")])
         m = rng.randint(-3, 2)
         n = rng.randint(m + 1, 3)
-        top, bottom = max(b3**m, b3**n), min(b3**m, b3**n)
-        if top <= 27 and bottom >= R(1, 27):
+        top, bottom = max(b**m, b**n), min(b**m, b**n)
+        if max(top.p, top.q, bottom.p, bottom.q) <= 27 and 1 not in (top, bottom):
             break
 
     return Question(
         key="ex_properties",
         statement=(
-            "Властивості показникової функції."
-            + "\n" + "1) Розташуйте числа на картках у порядку зростання: "
-            "клацайте картки від найменшого числа до найбільшого (номери "
-            "допишуться в перше поле; щоб почати знову, зітріть поле)."
-            + "\n" + rf"2) Знайдіть область значень функції $y = {f_tex}$."
-            + "\n" + rf"3) На якому відрізку $[m;\ n]$ найбільше значення "
-            rf"функції $y = {b3_tex}^{{x}}$ дорівнює ${_frac(top)}$, а найменше "
-            rf"дорівнює ${_frac(bottom)}$? Укажіть $m$ і $n$."
-            + "\n" + "(Порядок – три цифри підряд, напр. 231. Область значень "
-            "– проміжком: (-oo; 2] чи (1; +oo); нескінченність – oo або ∞.)"
+            rf"Дано функцію $f(x) = {b_tex}^{{x}}$."
+            + "\n" + "1) На картках – три її значення. Розташуйте їх у порядку "
+            "зростання: клацайте картки від найменшого числа до найбільшого "
+            "(номери допишуться в поле; щоб почати знову, зітріть поле)."
+            + "\n" + rf"2) Знайдіть найбільше значення функції на відрізку "
+            rf"$[{m};\ {n}]$."
+            + "\n" + "3) Знайдіть найменше значення функції на цьому відрізку."
+            + "\n" + "(Порядок – три цифри підряд, напр. 231. Дроби – як 3/2.)"
         ),
         parts=[
             Part("order", "1) номери в порядку зростання:", code, points=1),
-            Part("range", "2) область значень:", rng_set, kind="interval", points=1),
-            Part("m", "3) $m$ =", I(m), points=1),
-            Part("n", "3) $n$ =", I(n), points=1),
+            Part("max", "2) найбільше значення:", top, points=1),
+            Part("min", "3) найменше значення:", bottom, points=1),
         ],
-        seconds=230,
+        seconds=190,
         svg=_chips(chips),
-        params={"base": str(base), "exps": [str(e) for e, _ in exps],
-                # не "shape": цей ключ – механіки слотів (яку задачу дістав студент)
-                "range_shape": shape, "b2": str(b2), "c": c, "f_tex": f_tex,
-                "b3": str(b3), "m": m, "n": n},
+        params={"b": str(b), "exps": [str(e) for e, _ in exps], "m": m, "n": n},
     )
 
 
@@ -439,102 +365,101 @@ def _power_tex(p: int, u: int, dec: bool) -> str:
     return _base(R(p) ** u, dec=dec)
 
 
-def _eq_common_base(rng: random.Random):
-    """(p^u)^{kx+m} = p^v: обидві частини – степені однієї основи (2.1–2.2)."""
-    while True:
-        p = rng.choice([2, 3, 5])
-        u = rng.choice([1, 2, 3, -1, -2])
-        v = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4, 5])
-        k = rng.choice([1, 1, 2, 3])
-        m = rng.choice([-3, -2, -1, 0, 0, 1, 2, 3])
-        if p ** abs(u) > 27 or p ** abs(v) > 250:
-            continue
-        if u == 1 and v > 0:        # 2^{x+1} = 8 – надто прямо
-            continue
-        x = (R(v, u) - m) / k
-        if x.q > 3:
-            continue
-        dec = rng.random() < 0.5
-        left = _power_tex(p, u, dec)
-        right = _num(R(p) ** v, dec=dec)
-        return rf"{left}^{{{_lin(k, m)}}} = {right}", x
+def _simple_base_tex(p: int, u, dec: bool) -> str:
+    """Основа p^u, u – ціле чи 1/2 (корінь)."""
+    if u == R(1, 2):
+        return rf"\left(\sqrt{{{p}}}\right)"
+    return _power_tex(p, int(u), dec)
 
 
-def _eq_square_exp(rng: random.Random):
-    """Квадратний тричлен у показнику (2.1(8), 2.1(12), 2.2(1), 2.2(9))."""
-    while True:
-        r1, r2 = sorted(rng.sample(range(-5, 7), 2))
-        b, c = -(r1 + r2), r1 * r2
-        shape = rng.choice(["one", "same_base", "two_bases"])
-        if shape == "one":
-            base = rng.choice([r"0{,}4", r"\left(\frac{2}{7}\right)", "3", "5", r"0{,}6"])
-            tex = rf"{base}^{{{_quad(b, c)}}} = 1"
-        elif shape == "same_base":
-            a = rng.choice([2, 3, 5])
-            if c == 0 or abs(c) > 4 or a ** abs(c) > 125:
-                continue
-            tex = rf"{a}^{{{_quad(b, 0)}}} = {_num(R(a) ** (-c))}"
-        else:
-            a1, a2 = rng.sample([2, 3, 5, 6, 7], 2)
-            tex = rf"{a1}^{{{_quad(b, c)}}} = {a2}^{{{_quad(b, c)}}}"
-        return tex, I(r1), I(r2)
+_X = sp.Symbol("x")
 
 
-_PRODUCT_TARGETS = [R(3, 2), R(2, 3), R(5, 2), R(2, 5), R(4, 3), R(3, 4),
-                    R(5, 3), R(3, 5)]
+def _exponent_carry(prev, true_left, true_right):
+    """Корінь із ВЛАСНИХ показників студента: розв'язок e1(x) = e2(x).
 
-
-def _eq_product(rng: random.Random):
-    """(p/q)^x · (r/s)^x = c: добуток степенів з однаковим показником (Перевірте себе, №3)."""
-    while True:
-        target = rng.choice(_PRODUCT_TARGETS)
-        s, t = rng.sample(range(2, 10), 2)
-        if math.gcd(s, t) != 1:
-            continue
-        f2 = R(t, s)
-        f1 = target / f2
-        if f1.q == 1 or f2.q == 1 or f1 == f2 or target in (f1, f2):
-            continue
-        if max(f1.p, f1.q, f2.p, f2.q) > 30:
-            continue
-        k = rng.choice([-3, -2, -1, 2, 3, 4])
-        rhs = target**k
-        if max(rhs.p, rhs.q) > 125:
-            continue
-        tex = (rf"\left(\frac{{{f1.p}}}{{{f1.q}}}\right)^{{x}} \cdot "
-               rf"\left(\frac{{{f2.p}}}{{{f2.q}}}\right)^{{x}} = {_frac(rhs)}")
-        return tex, I(k)
+    Лише коли один із двох показників правильний (помилка в одному кроці) і
+    рівняння лінійне з одним коренем – інакше пара «x» і «0» давала б бал
+    за корінь 0, нічого не зводячи.
+    """
+    e1, e2 = prev.get("left"), prev.get("right")
+    if e1 is None or e2 is None:
+        return None
+    try:
+        e1, e2 = sp.sympify(e1), sp.sympify(e2)
+        if not (sp.expand(e1 - true_left) == 0 or sp.expand(e2 - true_right) == 0):
+            return None
+        diff = sp.expand(e1 - e2)
+        if diff.free_symbols != {_X} or sp.degree(diff, _X) != 1:
+            return None
+        root = sp.solve(diff, _X)
+        return root[0] if len(root) == 1 and root[0].is_rational else None
+    except (TypeError, ValueError, sp.PolynomialError):
+        return None
 
 
 @template("ee_simple")
 def _ee_simple(rng: random.Random) -> Question:
-    """Найпростіші показникові рівняння (п.2, вправи 2.1–2.2).
+    """Найпростіше показникове рівняння по кроках (п.2, вправи 2.1–2.2).
 
-    1) звести обидві частини до спільної основи (часто дробової чи
-       десяткової) – відповідь буває дробом;
-    2) тричлен у показнику: два корені, менший і більший;
-    3) добуток степенів з однаковим показником – (ab)^x.
+    Одне рівняння (b1)^{k1 x + m1} = (b2)^{k2 x + m2} (або = число), обидві
+    основи – степені одного числа p (часто дробові, десяткові, корінь).
+    Поля – хід розв'язання: показник лівої частини після зведення до основи
+    p, показник правої, корінь. Корінь звіряється з власними показниками
+    студента, якщо ті хибні (carry).
     """
-    tex1, x1 = _eq_common_base(rng)
-    tex2, lo, hi = _eq_square_exp(rng)
-    tex3, x3 = _eq_product(rng)
+    while True:
+        p = rng.choice([2, 3, 5, 6])
+        # основа p сама (u = 1) не годиться: її показник – безплатний бал
+        u1, u2 = rng.sample([2, 3, -1, -2, -3, R(1, 2)], 2)
+        if any(u != R(1, 2) and p ** abs(int(u)) > 216 for u in (u1, u2)):
+            continue
+        k1, m1 = rng.choice([1, 1, 2, 3, -1]), rng.choice([-4, -3, -2, -1, 0, 1, 2, 3])
+        constant_right = rng.random() < 0.3
+        if constant_right:
+            v = rng.choice([-3, -2, -1, 1, 2, 3, 4])
+            if p ** abs(v) > 216 or v == u1:     # (1/27)^{x+1} = 1/27 – надто прямо
+                continue
+            e2 = I(v)
+        else:
+            k2, m2 = rng.choice([1, 2, -1, -2]), rng.choice([-3, -2, -1, 1, 2, 3, 4])
+            e2 = sp.expand(u2 * (k2 * _X + m2))
+        e1 = sp.expand(u1 * (k1 * _X + m1))
+        diff = sp.expand(e1 - e2)
+        if sp.degree(diff, _X) != 1:
+            continue
+        x = sp.solve(diff, _X)[0]
+        if x.q > 4 or abs(x) > 12:
+            continue
+        break
+
+    dec = rng.random() < 0.5
+    left = rf"{_simple_base_tex(p, u1, dec)}^{{{_lin(k1, m1)}}}"
+    if constant_right:
+        right = _num(R(p) ** v, dec=dec)
+    else:
+        right = rf"{_simple_base_tex(p, u2, dec)}^{{{_lin(k2, m2)}}}"
+    tex = f"{left} = {right}"
+
     return Question(
         key="ee_simple",
         statement=(
-            "Розв'яжіть рівняння."
-            + "\n" + rf"1) ${tex1}$"
-            + "\n" + rf"2) ${tex2}$ – укажіть менший і більший корені."
-            + "\n" + rf"3) ${tex3}$"
-            + "\n" + _HINT_NUM
+            rf"Розв'яжіть рівняння ${tex}$, звівши обидві частини до степенів "
+            rf"з основою ${p}$."
+            + "\n" + rf"1) Ліва частина дорівнює ${p}^{{\square}}$. Який показник?"
+            + "\n" + rf"2) Права частина дорівнює ${p}^{{\square}}$. Який показник?"
+            + "\n" + "3) Знайдіть корінь рівняння."
+            + "\n" + "(Показники – вирази з x: 2x-4, -3(2-x). Дроби – як 3/2.)"
         ),
         parts=[
-            Part("x1", "1) $x$ =", x1, points=1),
-            Part("lo", "2) менший корінь:", lo, points=1),
-            Part("hi", "2) більший корінь:", hi, points=1),
-            Part("x3", "3) $x$ =", x3, points=1),
+            Part("left", "1) показник лівої частини:", e1, kind="expr", points=1),
+            Part("right", "2) показник правої частини:", e2, kind="expr", points=1),
+            Part("x", "3) $x$ =", x, points=1,
+                 carry=lambda prev: _exponent_carry(prev, e1, e2),
+                 carry_from=("left", "right")),
         ],
-        seconds=240,
-        params={"tex1": tex1, "tex2": tex2, "tex3": tex3},
+        seconds=200,
+        params={"p": p, "u": [str(u1), str(u2)], "tex": tex},
     )
 
 
