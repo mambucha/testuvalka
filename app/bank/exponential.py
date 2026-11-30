@@ -8,9 +8,9 @@
   * п.2 «Показникові рівняння»: зведення до спільної основи (2.1–2.2),
     винесення спільного множника (2.3–2.4, 2.9–2.10), заміна t = a^x
     (2.5–2.6, 2.11–2.12), однорідні (2.19–2.20);
-  * п.3 «Показникові нерівності»: найпростіші з основою більшою й меншою
-    за одиницю (3.2–3.5), цілі розв'язки (3.6–3.7), область визначення
-    (3.8–3.9), заміна (3.12–3.13).
+  * п.3 «Показникові нерівності»: найпростіша по кроках – зведення до
+    спільної основи (3.2–3.4), тричлен у показнику й цілі розв'язки
+    (3.5–3.7), область визначення (3.8–3.9), заміна (3.12–3.13).
 
 ПРО ВИГЛЯД ВІДПОВІДЕЙ. Розв'язок нерівності – МНОЖИНА, і вводиться вона так,
 як у зошиті: проміжком (-oo; 2], [1; 3) чи об'єднанням (Part.kind
@@ -682,119 +682,133 @@ def _ee_homogeneous(rng: random.Random) -> Question:
 # п.3. Показникові нерівності
 # ==========================================================================
 
-def _linear_ineq(rng: random.Random, base_below_one: bool):
-    """(p^u)^{kx+m} op p^v -> рядок-проміжок. u < 0, якщо основа менша за 1.
+def _linear_solution(e1, e2, op: str):
+    """Розв'язок e1(x) op e2(x) для лінійних e1, e2 -> рядок-проміжок або None.
 
-    Розв'язуємо чесно: u(kx + m) op v, ділимо на u·k – і перевертаємо знак,
-    коли u·k < 0. Основа < 1 – це саме u < 0.
+    Ділимо на коефіцієнт при x – і перевертаємо знак, коли він від'ємний.
     """
-    while True:
-        p = rng.choice([2, 3, 5])
-        u = rng.choice([1, 2, 3]) * (-1 if base_below_one else 1)
-        v = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4, 5])
-        k = rng.choice([1, 2, 3]) if base_below_one else rng.choice([-3, -2, -1, 1, 2, 3])
-        m = rng.choice([-4, -3, -2, -1, 0, 1, 2, 3, 4])
-        op = rng.choice(["<", "<=", ">", ">="])
-        if p ** abs(u) > 27 or p ** abs(v) > 250:
-            continue
-        if u == 1 and v > 0 and k > 0:
-            continue
-        end = (R(v, u) - m) / k
-        if end.q > 3:
-            continue
-        dec = rng.random() < 0.5
-        left = _power_tex(p, u, dec)
-        right = _num(R(p) ** v, dec=dec)
-        sol_op = op if u * k > 0 else _FLIP[op]
-        tex = rf"{left}^{{{_lin(k, m)}}} {_OP_TEX[op]} {right}"
-        return tex, _ray(sol_op, end), {"p": p, "u": u, "v": v, "k": k, "m": m, "op": op}
+    diff = sp.expand(e1 - e2)
+    if diff.free_symbols != {_X} or sp.degree(diff, _X) != 1:
+        return None
+    c = diff.coeff(_X, 1)
+    end = sp.solve(diff, _X)[0]
+    return _ray(op if c > 0 else _FLIP[op], end)
 
 
-def _same_base_ineq(rng: random.Random):
-    """b^{k1 x + m1} op b^{k2 x + m2}, 0 < b < 1 (3.2(4)): знак перевертається."""
-    while True:
-        b, b_tex = rng.choice([(R(2, 5), r"0{,}4"), (R(1, 3), r"\left(\frac{1}{3}\right)"),
-                               (R(3, 10), r"0{,}3"), (R(5, 7), r"\left(\frac{5}{7}\right)")])
-        k1, k2 = rng.sample([-3, -2, -1, 1, 2, 3, 4, 5, 6], 2)
-        m1, m2 = rng.choice(range(-5, 6)), rng.choice(range(-5, 6))
-        op = rng.choice(["<", "<=", ">", ">="])
-        if k1 == k2:
-            continue
-        end = R(m2 - m1, k1 - k2)
-        if end.q > 3:
-            continue
-        # 0 < b < 1: показник op' протилежний; далі ділимо на (k1 - k2)
-        exp_op = _FLIP[op]
-        sol_op = exp_op if k1 - k2 > 0 else _FLIP[exp_op]
-        tex = rf"{b_tex}^{{{_lin(k1, m1)}}} {_OP_TEX[op]} {b_tex}^{{{_lin(k2, m2)}}}"
-        return tex, _ray(sol_op, end), {"b": str(b), "k": [k1, k2], "m": [m1, m2], "op": op}
+def _count_on_segment(answer) -> int:
+    """Скільки цілих чисел відрізка [-5; 5] належить множині."""
+    s = as_set(answer)
+    return sum(1 for n in range(-5, 6) if s.contains(n) == sp.true)
 
 
-_COUNT_BASES = [(I(2), "2", False), (I(3), "3", False), (I(5), "5", False),
-                (R(1, 2), r"0{,}5", True), (R(1, 3), r"\left(\frac{1}{3}\right)", False),
-                (R(1, 5), r"0{,}2", True)]
+def _ends(answer) -> set:
+    """Скінченні кінці множини-відповіді."""
+    s = as_set(answer)
+    if isinstance(s, sp.Interval):
+        pieces = [s]
+    elif isinstance(s, sp.Union):
+        pieces = [a for a in s.args if isinstance(a, sp.Interval)]
+    else:
+        return set()
+    return {e for iv in pieces for e in (iv.start, iv.end) if e.is_finite}
 
 
-def _count_between(rng: random.Random):
-    """c1 op1 b^{x+m} op2 c2 – скільки цілих розв'язків (3.6)."""
-    while True:
-        b, b_tex, dec = rng.choice(_COUNT_BASES)
-        m = rng.choice([-4, -3, -2, -1, 1, 2, 3, 4])
-        e_a, e_b = sorted(rng.sample(range(-3, 4), 2))
-        if not 3 <= e_b - e_a <= 5:
-            continue
-        if max(float(b) ** e_a, float(b) ** e_b) > 250 or min(float(b) ** e_a, float(b) ** e_b) < 1 / 250:
-            continue
-        op1, op2 = rng.choice(["<", "<="]), rng.choice(["<", "<="])
-        # Ліве число в записі менше за праве. При b > 1 це b^{e_a} < b^{e_b},
-        # і x + m лежить між e_a та e_b у тому ж порядку; при b < 1 – навпаки.
-        if b > 1:
-            left, right = b**e_a, b**e_b
-            lo, hi, lo_open, hi_open = e_a - m, e_b - m, op1 == "<", op2 == "<"
-        else:
-            left, right = b**e_b, b**e_a
-            lo, hi, lo_open, hi_open = e_a - m, e_b - m, op2 == "<", op1 == "<"
-        count = sum(1 for n in range(lo, hi + 1)
-                    if (n > lo or not lo_open) and (n < hi or not hi_open))
-        if count < 3:
-            continue
-        tex = (rf"{_num(left, dec=dec)} {_OP_TEX[op1]} {b_tex}^{{{_lin(1, m)}}} "
-               rf"{_OP_TEX[op2]} {_num(right, dec=dec)}")
-        return tex, I(count), {"b": str(b), "m": m, "left": str(left),
-                               "right": str(right), "ops": [op1, op2]}
+def _is_ray(answer) -> bool:
+    s = as_set(answer)
+    return isinstance(s, sp.Interval) and (s.start.is_infinite != s.end.is_infinite)
 
 
 @template("ei_simple")
 def _ei_simple(rng: random.Random) -> Question:
-    """Найпростіші показникові нерівності (теорема 3.1; 3.2–3.4, 3.6).
+    """Найпростіша показникова нерівність по кроках (теорема 3.1; 3.2–3.4).
 
-    1) основа більша за одиницю (зате коефіцієнт при x буває від'ємним);
-    2) основа менша за одиницю – знак перевертається (пастка п.3);
-    3) подвійна нерівність: скільки цілих розв'язків.
+    Одна нерівність (b1)^{k1 x + m1} op (b2)^{k2 x + m2} (або op число),
+    основи – степені одного числа p > 1, часто дробові чи десяткові. Поля –
+    хід розв'язання: показники обох частин при основі p; множина розв'язків;
+    скільки цілих чисел відрізка [-5; 5] її утворюють. Основа, менша за
+    одиницю, після зведення до p стає від'ємним множником у показнику – і
+    знак перевертається вже при діленні на нього: та сама пастка п.3.
     """
-    tex1, sol1, p1 = _linear_ineq(rng, base_below_one=False)
-    if rng.random() < 0.5:
-        tex2, sol2, p2 = _linear_ineq(rng, base_below_one=True)
+    while True:
+        p = rng.choice([2, 3, 5, 6])
+        u1, u2 = rng.sample([2, 3, -1, -2, -3, R(1, 2)], 2)
+        if any(u != R(1, 2) and p ** abs(int(u)) > 216 for u in (u1, u2)):
+            continue
+        k1, m1 = rng.choice([1, 1, 2, 3, -1]), rng.choice([-4, -3, -2, -1, 0, 1, 2, 3])
+        constant_right = rng.random() < 0.35
+        if constant_right:
+            v = rng.choice([-3, -2, -1, 1, 2, 3, 4])
+            if p ** abs(v) > 216 or v == u1:
+                continue
+            e2 = I(v)
+        else:
+            k2, m2 = rng.choice([1, 2, -1, -2]), rng.choice([-3, -2, -1, 1, 2, 3, 4])
+            e2 = sp.expand(u2 * (k2 * _X + m2))
+        e1 = sp.expand(u1 * (k1 * _X + m1))
+        diff = sp.expand(e1 - e2)
+        if sp.degree(diff, _X) != 1:
+            continue
+        end = sp.solve(diff, _X)[0]
+        if end.q > 3 or abs(end) > 4:
+            continue
+        op = rng.choice(["<", "<=", ">", ">="])
+        sol = _linear_solution(e1, e2, op)
+        break
+    count = _count_on_segment(sol)
+
+    dec = rng.random() < 0.5
+    left = rf"{_simple_base_tex(p, u1, dec)}^{{{_lin(k1, m1)}}}"
+    if constant_right:
+        right = _num(R(p) ** v, dec=dec)
     else:
-        tex2, sol2, p2 = _same_base_ineq(rng)
-    tex3, count, p3 = _count_between(rng)
+        right = rf"{_simple_base_tex(p, u2, dec)}^{{{_lin(k2, m2)}}}"
+    tex = f"{left} {_OP_TEX[op]} {right}"
+
+    def carry_sol(prev):
+        own1, own2 = prev.get("left"), prev.get("right")
+        if own1 is None or own2 is None:
+            return None
+        try:
+            own1, own2 = sp.sympify(own1), sp.sympify(own2)
+            if not (sp.expand(own1 - e1) == 0 or sp.expand(own2 - e2) == 0):
+                return None              # обидва показники вигадані – не переносимо
+            return _linear_solution(own1, own2, op)
+        except (TypeError, ValueError, sp.PolynomialError):
+            return None
+
+    def carry_count(prev):
+        # лише з променя, як і правильна відповідь: інакше будь-який сталий
+        # проміжок разом зі «своєю» кількістю цілих давав би бал
+        own = prev.get("sol")
+        if own is None or same_set(own, sol) or not _is_ray(own):
+            return None
+        try:
+            return I(_count_on_segment(own))
+        except (TypeError, ValueError):
+            return None
+
     return Question(
         key="ei_simple",
         statement=(
-            "Розв'яжіть нерівності."
-            + "\n" + rf"1) ${tex1}$"
-            + "\n" + rf"2) ${tex2}$"
-            + "\n" + rf"3) Скільки цілих розв'язків має нерівність ${tex3}$?"
-            + "\n" + _HINT_SET
+            rf"Розв'яжіть нерівність ${tex}$, звівши обидві частини до степенів "
+            rf"з основою ${p}$."
+            + "\n" + rf"1) Ліва частина дорівнює ${p}^{{\square}}$. Який показник?"
+            + "\n" + rf"2) Права частина дорівнює ${p}^{{\square}}$. Який показник?"
+            + "\n" + "3) Запишіть множину розв'язків нерівності."
+            + "\n" + r"4) Скільки цілих чисел із відрізка $[-5;\ 5]$ є її розв'язками?"
+            + "\n" + "(Показники – вирази з x: 2x-4, -3(2-x). Розв'язок – "
+            "проміжком: (-oo; 2] чи [1/2; +oo); нескінченність – oo або ∞.)"
         ),
         parts=[
-            Part("s1", "1) розв'язок:", sol1, kind="interval", points=1),
-            Part("s2", "2) розв'язок:", sol2, kind="interval", points=1),
-            Part("count", "3) цілих розв'язків:", count, points=1),
+            Part("left", "1) показник лівої частини:", e1, kind="expr", points=1),
+            Part("right", "2) показник правої частини:", e2, kind="expr", points=1),
+            Part("sol", "3) розв'язок:", sol, kind="interval", points=1,
+                 carry=carry_sol, carry_from=("left", "right")),
+            Part("count", "4) цілих розв'язків на $[-5;\\ 5]$:", I(count), points=1,
+                 carry=carry_count, carry_from=("sol",)),
         ],
         seconds=240,
-        params={"first": p1, "second": p2, "third": p3, "tex1": tex1,
-                "tex2": tex2, "tex3": tex3},
+        params={"p": p, "u": [str(u1), str(u2)], "op": op, "tex": tex},
     )
 
 
@@ -851,7 +865,12 @@ def _ei_quadratic_exp(rng: random.Random) -> Question:
         if own is None or same_set(own, sol_text):
             return None
         try:
-            return I(sum(1 for n in range(-5, 6) if as_set(own).contains(n) == sp.true))
+            # лише з «близької» відповіді – зі спільним кінцем (типова помилка:
+            # не перевернув знак, і проміжок став об'єднанням з тими ж коренями);
+            # сталий проміжок зі «своєю» кількістю цілих бала не дає
+            if not (_ends(own) & {I(r1), I(r2)}):
+                return None
+            return I(_count_on_segment(own))
         except (TypeError, ValueError):
             return None
 

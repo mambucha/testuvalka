@@ -304,34 +304,65 @@ def test_ee_homogeneous_math():
 # =======================================================================
 
 def test_ei_simple_math():
-    for i in range(40):
+    """Одна нерівність: показники при основі p, множина розв'язків – з самої
+    нерівності на сітці й на кінцях, цілі на [-5; 5] – перебором."""
+    for i in range(60):
         q = _build("ei_simple", i)
         a = _a(q)
-        for n, key in ((1, "s1"), (2, "s2")):
-            _check_set_against(a[key], _ineq_member(*relation(_line(q, n)[0])))
-        p3 = q.params["third"]
-        b, m = sp.nsimplify(p3["b"]), p3["m"]
-        left, right = sp.nsimplify(p3["left"]), sp.nsimplify(p3["right"])
-        cmp = {"<": lambda u, v: u < v, "<=": lambda u, v: u <= v}
-        count = sum(1 for n in range(-40, 41)
-                    if cmp[p3["ops"][0]](left, b ** (n + m))
-                    and cmp[p3["ops"][1]](b ** (n + m), right))
-        assert count == a["count"], (i, p3)
+        maths = _first_math(q)
+        lhs, op, rhs = relation(maths[0])
+        p = int(maths[1])
+        for side, key in ((lhs, "left"), (rhs, "right")):
+            gap = sp.expand_log(sp.log(side), force=True) - a[key] * sp.log(p)
+            assert sp.simplify(gap) == 0, (i, maths[0], key, a[key])
+        member = _ineq_member(lhs, op, rhs)
+        _check_set_against(a["sol"], member)
+        assert a["count"] == sum(1 for n in range(-5, 6) if member(n, exact=True)), i
 
 
-def test_ei_simple_has_both_kinds_of_base():
-    """Перший пункт – основа > 1, другий – < 1 (пастка перевертання знака)."""
-    for i in range(40):
+def test_ei_simple_flips_sometimes_and_never_gives_p_for_free():
+    """Пастка п.3 є: у частині робіт коефіцієнт при x після зведення від'ємний
+    (основа була меншою за одиницю), і знак перевертається. Жодна частина не
+    записана одразу з основою p."""
+    flips = 0
+    for i in range(60):
         q = _build("ei_simple", i)
-        first, second = _line(q, 1)[0], _line(q, 2)[0]
-        lhs1 = relation(first)[0]
-        lhs2 = relation(second)[0]
-        # основа – значення степеня при зростанні показника
-        assert lhs1.subs(X, 10) != lhs1.subs(X, -10)
-        b2 = sp.nsimplify(q.params["second"].get("b") or
-                          sp.Rational(q.params["second"]["p"]) ** q.params["second"]["u"])
-        assert b2 < 1, (i, second)
-        assert lhs2.free_symbols == {X}
+        a = _a(q)
+        maths = _first_math(q)
+        assert not maths[0].startswith(f"{maths[1]}^"), maths[0]
+        if sp.expand(a["left"] - a["right"]).coeff(X, 1) < 0:
+            flips += 1
+    assert 15 <= flips <= 45, flips
+
+
+def test_carry_ei_simple_follows_own_exponents_and_set():
+    for i in range(30):
+        q = _build("ei_simple", i)
+        a = _a(q)
+        wrong_right = a["right"] - 2
+        diff = sp.expand(a["left"] - wrong_right)
+        if sp.degree(diff, X) != 1:
+            continue
+        op = q.params["op"]
+        c = diff.coeff(X, 1)
+        end = sp.solve(diff, X)[0]
+        flip = {"<": ">", "<=": ">=", ">": "<", ">=": "<="}
+        sol_op = op if c > 0 else flip[op]
+        own = (f"x {sol_op} {end}")
+        if engine.same_set(own, a["sol"]):
+            continue
+        own_count = sum(1 for n in range(-5, 6)
+                        if engine.as_set(own).contains(n) == sp.true)
+        r = engine.grade(q, {"left": str(a["left"]), "right": str(wrong_right),
+                             "sol": own, "count": str(own_count)})
+        d = {x["part"]: x for x in r["parts"]}
+        assert d["right"]["score"] == 0, d
+        assert d["sol"]["score"] == 1 and d["sol"]["carried"], (i, own, d)
+        assert d["count"]["score"] == 1, (i, d)
+        # обидва показники вигадані – розв'язок звіряється з чесним еталоном
+        r = engine.grade(q, {"left": "x", "right": "0", "sol": "(0; +oo)", "count": "5"})
+        d = {x["part"]: x for x in r["parts"]}
+        assert not d["sol"].get("carried"), d
 
 
 def test_ei_quadratic_exp_math():
@@ -613,14 +644,25 @@ def test_carry_homogeneous_roots_follow_own_t():
 
 
 def test_carry_quadratic_exp_count_follows_own_set():
-    for i in range(20):
+    """Типова помилка – не перевернув знак: ті самі корені, протилежна форма.
+    Кількість цілих з такої відповіді зараховується; сталий проміжок без
+    спільного кінця – ні."""
+    for i in range(30):
         q = _build("ei_quadratic_exp", i)
         a = _a(q)
-        if engine.same_set("(-2; 3]", a["sol"]) or a["count"] == 5:
+        r1, r2 = q.params["roots"]
+        bounded = isinstance(engine.as_set(a["sol"]), sp.Interval)
+        own = f"(-oo; {r1}) U ({r2}; +oo)" if bounded else f"({r1}; {r2})"
+        own_count = sum(1 for n in range(-5, 6) if engine.as_set(own).contains(n) == sp.true)
+        if own_count == a["count"]:
             continue
-        r = engine.grade(q, {"sol": "(-2; 3]", "count": "5"})      # -1, 0, 1, 2, 3
+        r = engine.grade(q, {"sol": own, "count": str(own_count)})
         d = {x["part"]: x for x in r["parts"]}
-        assert d["count"]["score"] == 1 and d["count"]["carried"], (i, d)
+        assert d["count"]["score"] == 1 and d["count"]["carried"], (i, own, d)
+        far = "(-5; -4]" if r1 > -4 else "(4; 5]"
+        r = engine.grade(q, {"sol": far, "count": "1"})
+        d = {x["part"]: x for x in r["parts"]}
+        assert not d["count"].get("carried"), (i, far, d)
 
 
 def test_carry_substitution_set_follows_own_roots():
