@@ -85,6 +85,8 @@ def load_tests(path: str, db=None) -> tuple[int, int]:
                     if t.get("restart_after_violations") not in (None, "")
                     else None
                 ),
+                # timed: false – тест без таймера на пункти (за замовчуванням є).
+                timed=bool(t.get("timed", True)),
             )
             row = db.scalar(select(models.Test).where(models.Test.key == key))
             if row is None:

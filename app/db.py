@@ -58,3 +58,7 @@ def _migrate() -> None:
             conn.execute(
                 text("ALTER TABLE tests ADD COLUMN restart_after_violations INTEGER")
             )
+        if "timed" not in test_cols:
+            conn.execute(
+                text("ALTER TABLE tests ADD COLUMN timed BOOLEAN NOT NULL DEFAULT TRUE")
+            )

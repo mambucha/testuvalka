@@ -488,6 +488,7 @@ def test_bank_matches_yaml_and_slots():
     assert entry["question_count"] == len(BANK) == 12
     assert entry["points_per_question"] == 1
     assert entry["restart_after_violations"] is None
+    assert entry["timed"] is False            # таймер вимкнено (рішення викладача)
     assert SLOTS == EXPECTED_SLOTS
 
 

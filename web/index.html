@@ -33,6 +33,7 @@
   .bar > i { display:block; height:100%; background:var(--accent); transition:width 1s linear; }
   .timer { font-variant-numeric: tabular-nums; font-weight:700; font-size:1.1rem; }
   .timer.low { color: var(--warn); }
+  .timer.untimed { font-weight:600; font-size:.9rem; color:var(--muted); }
   .badge { display:inline-block; font-size:.78rem; background:#fdecec; color:var(--warn);
            border-radius:99px; padding:2px 10px; margin-left:8px; }
   .statement { font-size:1.15rem; margin:14px 0 6px; }
@@ -141,9 +142,9 @@
     <button id="btn-start" disabled>Почати</button>
     <div id="login-err" class="err"></div>
     <p class="muted" style="font-size:.82rem; margin-top:14px">
-      На кожен пункт свій таймер. Якщо зв'язок обірветься, поверніться тим самим
-      прізвищем і групою та продовжите. Коли час вийде, питання переставиться з
-      іншими числами.
+      Якщо зв'язок обірветься, поверніться тим самим прізвищем і групою та
+      продовжите. Якщо на пункт є таймер, то коли час вийде, питання
+      переставиться з іншими числами.
     </p>
   </section>
 
@@ -354,6 +355,15 @@ async function handleIntegrity(type, payload){
 function stopTimer(){ if (state.tick){ clearInterval(state.tick); state.tick=null; } }
 function startTimer(seconds){
   stopTimer();
+  // Тест без таймера: сервер шле seconds_left = null – відліку й автоподання немає.
+  const untimed = seconds === null || seconds === undefined;
+  $("timer").classList.toggle("untimed", untimed);
+  $("bar").parentElement.hidden = untimed;
+  if (untimed){
+    $("timer").textContent = "без обмеження часу";
+    $("timer").classList.remove("low");
+    return;
+  }
   state.seconds = Math.max(0, seconds|0);
   const full = state.seconds || 1;
   const render = () => {

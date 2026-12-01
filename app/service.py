@@ -12,6 +12,9 @@
 
 Годинник клієнта недовірений: дедлайн і його порушення рахуються тільки на
 сервері (п. 5.7). Таймер у браузері – лише індикатор.
+
+Тест із timed=False дедлайнів не має взагалі: deadline_at лишається None,
+питання за часом не перевидається, а seconds_left у /current – None.
 """
 
 from __future__ import annotations
@@ -161,6 +164,8 @@ def _handle_expiry(db: Session, attempt: models.Attempt, aq: models.AttemptQuest
     """
     if aq.started_at is None or aq.submitted_at is not None:
         return False
+    if not attempt.test.timed:
+        return False  # тест без таймера (і дедлайн, виданий до вимкнення, не діє)
     if aq.deadline_at is None or utcnow() <= aq.deadline_at:
         return False
 
@@ -223,7 +228,8 @@ def _issue(db: Session, attempt: models.Attempt, aq: models.AttemptQuestion) -> 
     if aq.started_at is None:
         now = utcnow()
         aq.started_at = now
-        aq.deadline_at = now + timedelta(seconds=q.seconds)
+        aq.deadline_at = (now + timedelta(seconds=q.seconds)
+                          if attempt.test.timed else None)
         aq.max_score = q.max_score
         _log(
             db,
@@ -375,14 +381,16 @@ def get_current(db: Session, attempt_id: int, token: str) -> dict:
     if newly_issued or changed:
         db.commit()
 
-    seconds_left = int((aq.deadline_at - utcnow()).total_seconds())
+    seconds_left = None  # тест без таймера
+    if attempt.test.timed and aq.deadline_at is not None:
+        seconds_left = max(0, int((aq.deadline_at - utcnow()).total_seconds()))
     return {
         "finished": False,
         "ordinal": aq.ordinal,
         "total": len(attempt.questions),
         "reissue": aq.reissue,
         "question": q.public(),
-        "seconds_left": max(0, seconds_left),
+        "seconds_left": seconds_left,
     }
 
 

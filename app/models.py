@@ -6,7 +6,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Integer, JSON, String
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, JSON, String, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -45,6 +45,10 @@ class Test(Base):
     # дозволено, перш ніж спробу анулювати й видати ПОВНІСТЮ новий варіант.
     # None -> вимкнено (стара поведінка: лише перевидання питання).
     restart_after_violations: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Таймер на пункт. False -> дедлайну немає: питання не перевидається за
+    # часом і не обнуляється, у браузері замість відліку «без обмеження часу».
+    # Захист доброчесності (вихід із вкладки, вставка -> нові числа) лишається.
+    timed: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
 
 
 class Attempt(Base):
