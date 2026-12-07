@@ -661,7 +661,7 @@ def test_bank_matches_yaml_and_slots():
     assert entry["bank"] == BANK
     assert entry["question_count"] == len(BANK) == 12
     assert entry["points_per_question"] == 1
-    assert entry.get("timed", True) is True              # 8 хвилин на задачу – з таймером
+    assert entry["timed"] is False                       # таймер вимкнено (рішення викладача)
     assert SLOTS == EXPECTED_SLOTS
 
 
@@ -838,6 +838,8 @@ def test_statements_katex_hygiene():
 
 
 def test_eight_minutes_per_task():
+    """Норма часу шаблонів. Таймер у тесті вимкнено, але норма лишається:
+    її видно в журналі, і вона знадобиться, якщо таймер повернуть."""
     for key in BANK:
         for i in range(10):
             assert _build(key, i).seconds == 480, key
