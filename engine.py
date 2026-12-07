@@ -327,6 +327,16 @@ def _log_operand(s: str, j: int) -> tuple[str | None, int]:
     return (m.group(), m.end()) if m else (None, j)
 
 
+_ROOT_ATOM = _re.compile(r"√\s*(\d+(?:\.\d+)?|[a-z])")
+
+
+def _expand_roots(s: str) -> str:
+    """Знак кореня з телефонної клавіатури: 6√3 -> 6sqrt(3), √(48) -> sqrt(48).
+    Без дужок корінь бере лише найближче число (чи літеру), як у зошиті."""
+    s = _re.sub(r"√\s*\(", "sqrt(", s)
+    return _ROOT_ATOM.sub(r"sqrt(\1)", s)
+
+
 def _expand_logs(s: str) -> str:
     """log_2(8) -> log((8),(2)), lg(100) -> log((100),(10)); вкладені теж."""
     out: list[str] = []
@@ -411,6 +421,7 @@ def parse_answer(raw: str, kind: str = "number"):
         raise BadInput("надто велике число")
     if kind == "number":
         s = s.replace(",", ".")  # десяткова кома
+    s = _expand_roots(s)
     s = _expand_logs(s.replace("^", "**"))
     try:
         expr = parse_expr(

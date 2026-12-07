@@ -38,3 +38,5 @@ from app.bank import trig_thematic  # noqa: F401
 from app.bank import exponential  # noqa: F401
 from app.bank import logarithm  # noqa: F401
 from app.bank import explog_thematic  # noqa: F401
+from app.bank import polyhedra  # noqa: F401
+from app.bank import polyhedra_thematic  # noqa: F401
