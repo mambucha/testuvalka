@@ -247,13 +247,15 @@ class Solid:
 # Типові тіла
 # --------------------------------------------------------------------------
 
-def prism(base: list[tuple[str, float, float]], height: float) -> Solid:
-    """Пряма призма: base – [(ім'я, x, y)] нижньої основи (по колу), верхні
-    вершини дістають індекс 1 (A -> A1)."""
+def prism(base: list[tuple[str, float, float]], height: float, shift=(0.0, 0.0)) -> Solid:
+    """Призма: base – [(ім'я, x, y)] нижньої основи (по колу), верхні
+    вершини дістають індекс 1 (A -> A1). shift – зсув верхньої основи
+    (dx, dy) для похилої призми; без нього призма пряма."""
+    sx, sy = shift
     pts = {}
     for n, x, y in base:
         pts[n] = (x, y, 0.0)
-        pts[n + "1"] = (x, y, height)
+        pts[n + "1"] = (x + sx, y + sy, height)
     names = [n for n, _, _ in base]
     faces = [tuple(names), tuple(n + "1" for n in names)]
     for i in range(len(names)):
